@@ -13,6 +13,8 @@ description: Train, evolve, or optimize plain project Markdown skill files using
 - Prefer the SkillOpt-Sleep task-file workflow for arbitrary Markdown skills. It can optimize one `.md` file through `--target-skill-path` without building a custom benchmark environment.
 - Isolate every training run with a unique run directory. Do not share SkillOpt-Sleep state, staging directories, task files, output roots, or writable caches between concurrent runs.
 - Use the scaffold output as the source of truth for run paths. Do not invent or reuse `RUN_DIR`, `SLEEP_PROJECT`, `CLAUDE_HOME_ISOLATED`, `TARGET_SKILL`, or `TASKS_FILE`.
+- Configure real SkillOpt-Sleep runs from scaffold output, not global defaults. Use the run-local `codex_low_path`, `recommended_model`, `recommended_reasoning_effort`, and `recommended_workers` for Codex-backed runs unless the user explicitly chooses another backend/model.
+- Prefer the strongest configured model for real training. The scaffold's `recommended_model` and `recommended_reasoning_effort` are for quality-critical runs; use `max_quality_reasoning_effort` for the toughest tasks; use `fast_model` or `fast_reasoning_effort` only for smoke tests, debugging, or cost/time constrained iteration.
 - Treat `tasks.review.json` as the canonical SkillOpt-Sleep input. The split JSONL files are source/audit files; keep them synchronized when task data changes.
 - Reject low-signal task data before real training. Validation and test examples need concrete desired outputs or rubrics, not only keyword-presence checklists.
 - Reject off-domain blind data. Blind agents must not invent optimizer CLI names, command flags, tools, files, or workflows that were not supplied in the domain requirements.
@@ -36,13 +38,13 @@ Use this path when the user asks to train a normal project skill file:
 
 1. Identify the target `.md` skill file and the project root.
 2. Run `scripts/scaffold_skillopt_sleep.py` through `uv run` to create the task workspace, `.env` placeholders, train/val/test files, and blind golden-data prompt.
-3. Capture the scaffold JSON and use its `run_dir`, `sleep_project`, `isolated_claude_home`, `tasks_file`, and `target_skill_path` values for all later commands.
+3. Capture the scaffold JSON and use its `run_dir`, `sleep_project`, `isolated_claude_home`, `tasks_file`, `target_skill_path`, `codex_low_path`, `recommended_model`, `recommended_reasoning_effort`, `max_quality_reasoning_effort`, `fast_reasoning_effort`, and `recommended_workers` values for later commands.
 4. Build a reviewed TaskRecord JSON file with `train`, `val`, and `test` tasks.
 5. Generate `val` and `test` golden data with an isolated subagent that does not see the target skill and is not told that the data validates training.
 6. Check task quality before training: every split must include realistic user prompts, enough context to answer, expected behavior, and edge cases; `val` and `test` must be useful without seeing the target skill.
 7. Reject and regenerate data if blind outputs introduce unsupplied command names, imaginary CLIs, or generic document-optimizer workflows that do not match the real SkillOpt-Sleep interface.
 8. Keep `"reviewed": false` until private data has been inspected/redacted, then set `"reviewed": true` before any real backend run.
-9. Preflight the selected backend without exposing secrets: use `mock` freely, verify CLI login for `codex` or `claude`, and require filled `.env` keys only for OpenAI-compatible API backends.
+9. Preflight the selected backend without exposing secrets: use `mock` freely, verify CLI login for `codex` or `claude`, use the scaffolded Codex wrapper for `codex`, and require filled `.env` keys only for OpenAI-compatible API backends.
 10. Run `skillopt-sleep dry-run`, then `skillopt-sleep run`, then review staged proposals before `adopt`.
 11. Evaluate the untouched `test` split with `scripts/evaluate_sleep_tasks.py` before adopting into the real project.
 12. Adopt only if the staged proposal is reusable and the held-out test split passes. If the proposal is keyword stuffing or test quality regresses, discard it and rerun with better task data.

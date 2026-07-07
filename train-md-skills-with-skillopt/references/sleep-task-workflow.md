@@ -24,6 +24,7 @@ The script creates:
 - `skillopt_training/<name>/runs/<run-id>/prompts/blind-golden-data-prompt.md`
 - `skillopt_training/<name>/runs/<run-id>/sleep-project/`
 - `skillopt_training/<name>/runs/<run-id>/isolated/.claude/`
+- `skillopt_training/<name>/runs/<run-id>/codex-low.sh`
 
 The default `run-id` is unique. Pass `--run-id <id>` only to intentionally resume or reuse an existing run.
 Choose `--backend mock`, `--backend codex`, `--backend claude`, or `--backend openai-compatible` to make the scaffold's credential readiness report match the planned run.
@@ -36,9 +37,17 @@ SLEEP_PROJECT="<scaffold sleep_project>"
 CLAUDE_HOME_ISOLATED="<scaffold isolated_claude_home>"
 TARGET_SKILL="<scaffold target_skill_path>"
 TASKS_FILE="<scaffold tasks_file>"
+CODEX_LOW="<scaffold codex_low_path>"
+MODEL="<scaffold recommended_model>"
+FAST_MODEL="<scaffold fast_model>"
+REASONING_EFFORT="<scaffold recommended_reasoning_effort>"
+MAX_QUALITY_REASONING_EFFORT="<scaffold max_quality_reasoning_effort>"
+FAST_REASONING_EFFORT="<scaffold fast_reasoning_effort>"
+WORKERS="<scaffold recommended_workers>"
 ```
 
 SkillOpt itself reads backend settings from environment variables. It does not load `.env` by itself. Always run SkillOpt through `uv run --env-file .env ...` when environment variables may be needed.
+Do not rely on global `~/.skillopt-sleep` settings for repeatable runs. Pass the project, isolated home, backend, model, wrapper path, and task file explicitly on every command.
 
 ## Isolation
 
@@ -100,6 +109,47 @@ Backend choice:
 - Use `--backend codex` or `--backend claude` only after a harmless CLI smoke test confirms the CLI is authenticated.
 - Use an OpenAI-compatible backend only after `.env` contains non-empty required key names. Report only missing or empty key names, never values.
 - Stop before a real backend run when authentication is missing. Offer a mock dry-run, task-data review, or `.env` setup instead.
+
+## Real Backend Configuration
+
+For Codex-backed SkillOpt-Sleep runs, use the scaffolded run-local wrapper:
+
+```bash
+CODEX_LOW="<scaffold codex_low_path>"
+MODEL="<scaffold recommended_model>"
+FAST_MODEL="<scaffold fast_model>"
+REASONING_EFFORT="<scaffold recommended_reasoning_effort>"
+MAX_QUALITY_REASONING_EFFORT="<scaffold max_quality_reasoning_effort>"
+FAST_REASONING_EFFORT="<scaffold fast_reasoning_effort>"
+WORKERS="<scaffold recommended_workers>"
+```
+
+The wrapper controls Codex reasoning effort for repeated replay/judge/reflect calls while still using the user's normal Codex CLI authentication. It honors `CODEX_EXEC_PATH` from `.env` when set; otherwise it calls `codex` from `PATH`.
+Use `MODEL` and `REASONING_EFFORT` for real training and held-out evaluation. Use `MAX_QUALITY_REASONING_EFFORT` when the user asks for the toughest or highest-quality run. Use `FAST_MODEL` or `FAST_REASONING_EFFORT` only for smoke tests, debugging, or cost/time constrained iteration.
+
+Before a real run, perform a harmless smoke test:
+
+```bash
+CODEX_REASONING_EFFORT="$FAST_REASONING_EFFORT" timeout 120 "$CODEX_LOW" exec \
+  --skip-git-repo-check \
+  --color never \
+  --sandbox read-only \
+  -m "$MODEL" \
+  -o /tmp/skillopt_codex_smoke.txt \
+  "Return exactly: ok"
+```
+
+The smoke test proves CLI auth and model access only. It does not prove SkillOpt training has succeeded.
+
+For reliable real Codex runs:
+
+- Use `SKILLOPT_SLEEP_WORKERS="$WORKERS"` to parallelize model-bound replay.
+- Set `CODEX_REASONING_EFFORT="$REASONING_EFFORT"` for normal real runs, or `CODEX_REASONING_EFFORT="$MAX_QUALITY_REASONING_EFFORT"` for the strongest available pass.
+- Use `--model "$MODEL"` and `--codex-path "$CODEX_LOW"` for the actual dry-run, run, and held-out evaluation.
+- Use `--model "$FAST_MODEL"` or `CODEX_REASONING_EFFORT="$FAST_REASONING_EFFORT"` only when intentionally doing a fast smoke or diagnostic pass.
+- Keep `--project "$SLEEP_PROJECT"` and `--claude-home "$CLAUDE_HOME_ISOLATED"` run-local.
+- Expect long quiet periods at `consolidate start`; inspect process status before declaring failure.
+- Treat `mock` as plumbing only; completion requires a real accepted run, a staged proposal, held-out test evaluation, and adoption/review.
 
 ## Task Schema
 
@@ -220,10 +270,12 @@ Do not convert qualitative validation into bare keyword checks. If local rule ch
 Dry-run first:
 
 ```bash
-uv run --env-file .env --with skillopt skillopt-sleep dry-run \
+CODEX_REASONING_EFFORT="$REASONING_EFFORT" SKILLOPT_SLEEP_WORKERS="$WORKERS" uv run --env-file .env --with skillopt skillopt-sleep dry-run \
   --project "$SLEEP_PROJECT" \
   --claude-home "$CLAUDE_HOME_ISOLATED" \
   --backend codex \
+  --model "$MODEL" \
+  --codex-path "$CODEX_LOW" \
   --source codex \
   --target-skill-path "$TARGET_SKILL" \
   --tasks-file "$TASKS_FILE" \
@@ -233,10 +285,12 @@ uv run --env-file .env --with skillopt skillopt-sleep dry-run \
 Run and stage:
 
 ```bash
-uv run --env-file .env --with skillopt skillopt-sleep run \
+CODEX_REASONING_EFFORT="$REASONING_EFFORT" SKILLOPT_SLEEP_WORKERS="$WORKERS" uv run --env-file .env --with skillopt skillopt-sleep run \
   --project "$SLEEP_PROJECT" \
   --claude-home "$CLAUDE_HOME_ISOLATED" \
   --backend codex \
+  --model "$MODEL" \
+  --codex-path "$CODEX_LOW" \
   --target-skill-path "$TARGET_SKILL" \
   --tasks-file "$TASKS_FILE" \
   --progress
@@ -253,11 +307,15 @@ uv run --env-file .env --with skillopt skillopt-sleep status \
 Evaluate held-out test tasks before adoption:
 
 ```bash
-uv run --env-file .env --with skillopt ./train-md-skills-with-skillopt/scripts/evaluate_sleep_tasks.py \
+CODEX_REASONING_EFFORT="$REASONING_EFFORT" uv run --env-file .env --with skillopt ./train-md-skills-with-skillopt/scripts/evaluate_sleep_tasks.py \
   --tasks-file "$TASKS_FILE" \
   --skill-path "$TARGET_SKILL" \
   --split test \
-  --backend codex
+  --backend codex \
+  --model "$MODEL" \
+  --codex-path "$CODEX_LOW" \
+  --project "$SLEEP_PROJECT" \
+  --workers "$WORKERS"
 ```
 
 Adopt only after reviewing the staged `proposed_SKILL.md` and test results:

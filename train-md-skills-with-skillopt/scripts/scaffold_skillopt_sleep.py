@@ -27,6 +27,21 @@ CODEX_EXEC_PATH=
 """
 
 
+CODEX_LOW_WRAPPER = """#!/usr/bin/env bash
+set -euo pipefail
+
+CODEX_BIN="${CODEX_EXEC_PATH:-codex}"
+CODEX_REASONING_EFFORT="${CODEX_REASONING_EFFORT:-high}"
+
+if [[ "${1:-}" == "exec" ]]; then
+  shift
+  exec "$CODEX_BIN" exec -c "model_reasoning_effort=\\"$CODEX_REASONING_EFFORT\\"" "$@"
+fi
+
+exec "$CODEX_BIN" "$@"
+"""
+
+
 BLIND_PROMPT = """You are creating a standalone gold-answer dataset for this task domain.
 Use only the domain requirements and examples below. Do not ask for or use any
 existing instruction/skill document.
@@ -124,9 +139,12 @@ def main() -> int:
     sleep_project = root / "sleep-project"
     isolated_claude_home = root / "isolated" / ".claude"
     isolated_sleep_state = root / "isolated" / ".skillopt-sleep" / "state.json"
+    codex_low_path = root / "codex-low.sh"
     sleep_project.mkdir(parents=True, exist_ok=True)
     isolated_claude_home.mkdir(parents=True, exist_ok=True)
     isolated_sleep_state.parent.mkdir(parents=True, exist_ok=True)
+    if write_if_missing(codex_low_path, CODEX_LOW_WRAPPER):
+        codex_low_path.chmod(0o755)
     for split in ("train", "val", "test"):
         write_if_missing(split_root / split / "items.jsonl", "")
     write_if_missing(prompt_dir / "blind-golden-data-prompt.md", BLIND_PROMPT)
@@ -165,6 +183,13 @@ def main() -> int:
         "tasks_file": str(tasks_path),
         "splits": str(split_root),
         "blind_prompt": str(prompt_dir / "blind-golden-data-prompt.md"),
+        "codex_low_path": str(codex_low_path),
+        "recommended_model": "gpt-5.5",
+        "fast_model": "gpt-5.4-mini",
+        "recommended_reasoning_effort": "high",
+        "max_quality_reasoning_effort": "xhigh",
+        "fast_reasoning_effort": "low",
+        "recommended_workers": 4,
         "planned_backend": args.backend,
         "env_created": created_env,
         "env_example_created": created_example,
@@ -172,7 +197,7 @@ def main() -> int:
         "empty_env_keys": empty,
         "placeholder_env_keys": placeholder_keys,
         "env_needs_user_fill_for_planned_backend": bool(missing) or bool(empty),
-        "note": "Run data is kept under run_dir and is not auto-deleted. Use target_skill_path, sleep_project, and isolated_claude_home in every skillopt-sleep command to avoid cross-run interference. Do not read or print .env values. Fill missing/empty .env keys only when using the backend that requires them. Fill tasks.review.json, review/redact it, then set reviewed=true.",
+        "note": "Run data is kept under run_dir and is not auto-deleted. Use target_skill_path, sleep_project, isolated_claude_home, and codex_low_path in SkillOpt-Sleep commands to avoid cross-run interference and slow opaque Codex calls. Do not read or print .env values. Fill missing/empty .env keys only when using the backend that requires them. Fill tasks.review.json, review/redact it, then set reviewed=true.",
     }
     print(json.dumps(result, indent=2))
     return 0

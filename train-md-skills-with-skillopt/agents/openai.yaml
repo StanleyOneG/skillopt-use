@@ -1,0 +1,4 @@
+interface:
+  display_name: "Train MD Skills with SkillOpt"
+  short_description: "Train Markdown skill files with SkillOpt"
+  default_prompt: "Use $train-md-skills-with-skillopt to train a project Markdown skill file with SkillOpt."

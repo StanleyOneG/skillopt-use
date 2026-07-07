@@ -10,7 +10,8 @@ Create a training workspace:
 uv run --with skillopt ./train-md-skills-with-skillopt/scripts/scaffold_skillopt_sleep.py \
   --project-root . \
   --skill-path path/to/skill.md \
-  --name my-skill
+  --name my-skill \
+  --backend codex
 ```
 
 The script creates:
@@ -25,8 +26,19 @@ The script creates:
 - `skillopt_training/<name>/runs/<run-id>/isolated/.claude/`
 
 The default `run-id` is unique. Pass `--run-id <id>` only to intentionally resume or reuse an existing run.
+Choose `--backend mock`, `--backend codex`, `--backend claude`, or `--backend openai-compatible` to make the scaffold's credential readiness report match the planned run.
 
-SkillOpt itself reads backend settings from environment variables. It does not load `.env` by itself. Always run SkillOpt through `uv run --env-file .env ...`.
+After scaffold, copy the returned JSON paths into shell variables instead of reconstructing them by hand:
+
+```bash
+RUN_DIR="<scaffold run_dir>"
+SLEEP_PROJECT="<scaffold sleep_project>"
+CLAUDE_HOME_ISOLATED="<scaffold isolated_claude_home>"
+TARGET_SKILL="<scaffold target_skill_path>"
+TASKS_FILE="<scaffold tasks_file>"
+```
+
+SkillOpt itself reads backend settings from environment variables. It does not load `.env` by itself. Always run SkillOpt through `uv run --env-file .env ...` when environment variables may be needed.
 
 ## Isolation
 
@@ -48,6 +60,8 @@ TARGET_SKILL="$(pwd)/path/to/skill.md"
 TASKS_FILE="$RUN_DIR/tasks.review.json"
 ```
 
+Prefer the paths printed by the scaffold command over these generic examples. The examples are only for showing the required variable names.
+
 With those paths, generated data, Sleep state, and staged proposals are isolated per run:
 
 - generated train/val/test data: `$RUN_DIR/`
@@ -59,7 +73,7 @@ Parallel training is safe when each run has a distinct `run-id`. Do not adopt tw
 
 ## Credential Safety
 
-If `.env` is missing, create it from placeholders and ask the user to fill it. Do not continue with real backend calls until they say it is filled.
+If `.env` is missing, create it from placeholders and ask the user to fill it for API-key backends. Blank OpenAI-compatible keys do not block a CLI backend that is already authenticated, but they do block OpenAI-compatible API calls.
 
 Do not `cat .env`, print it, summarize it, or pass credential values into prompts. To check readiness, only test whether required key names are present and non-empty by using a script or quiet shell checks that do not print values. If `uv` cannot write to the default cache in a restricted workspace, prefix commands with `env UV_CACHE_DIR=/tmp/uv-cache`.
 
@@ -79,6 +93,13 @@ For SkillOpt-Sleep with CLI backends, prefer already-authenticated CLIs:
 - `--backend codex` uses the Codex CLI login
 - `--backend claude` uses the Claude CLI login or `ANTHROPIC_API_KEY`
 - `--backend mock` is deterministic and does not call a model
+
+Backend choice:
+
+- Use `--backend mock` for local plumbing checks; it is not evidence that a model-authenticated backend will improve the skill.
+- Use `--backend codex` or `--backend claude` only after a harmless CLI smoke test confirms the CLI is authenticated.
+- Use an OpenAI-compatible backend only after `.env` contains non-empty required key names. Report only missing or empty key names, never values.
+- Stop before a real backend run when authentication is missing. Offer a mock dry-run, task-data review, or `.env` setup instead.
 
 ## Task Schema
 
@@ -111,6 +132,8 @@ Use one JSON object with a `tasks` array:
 }
 ```
 
+`tasks.review.json` is the file passed to `--tasks-file` and is the canonical SkillOpt-Sleep input. The split files under `splits/train`, `splits/val`, and `splits/test` are retained source/audit records. When task content changes, update `tasks.review.json` and synchronize the split JSONL files before running SkillOpt.
+
 Use `reference_kind` this way:
 
 - `exact`: deterministic expected output; best for JSON, labels, concise answers, commands, and formatted snippets.
@@ -140,6 +163,22 @@ For rule checks:
 
 Use at least 6 train, 4 val, and 4 test tasks for a first pass. For fragile skills, prefer 20+ train, 10+ val, and 10+ test.
 
+## Task Quality Gate
+
+Before setting `"reviewed": true` or running a real backend, inspect the task file for quality:
+
+- Each task has a realistic user intent, enough context to answer, and a desired outcome that can be scored.
+- `train` tasks cover known workflow decisions, failure modes, and recurring user questions.
+- `val` and `test` tasks are blind to the target skill and written as standalone user scenarios.
+- Validation and test references are concrete rubrics or expected answers. Avoid a dataset dominated by keyword-only `contains` checks.
+- Blind records stay within the supplied domain. Reject records that invent optimizer CLI names, flags, file names, or workflows that were not provided in the domain requirements.
+- When local deterministic checks are needed, prefer structural checks such as `section_present` or narrowly scoped `regex` checks for decision labels. Avoid arbitrary keyword lists that reward stuffing.
+- Edge cases are represented: missing credentials, parallel runs, stale generated data, conflicting proposals, backend selection, and adoption safety.
+- No private examples, credentials, or project secrets remain in the task file.
+
+If the dataset is mostly generic keyword checks, improve the task data before training. A clean SkillOpt run with weak data is not evidence that the skill improved.
+If the dataset drifts into a generic document-optimizer workflow or invented commands, discard it and regenerate with tighter domain requirements.
+
 ## Blind Golden Data
 
 For `val` and `test`, use a fresh subagent when available. Do not give the subagent the target skill file. Do not mention SkillOpt, training, validation, evaluation, or that another skill will be optimized.
@@ -153,6 +192,9 @@ existing instruction/skill document.
 
 Domain requirements:
 <requirements written from the user's goal, not copied from the target skill>
+Use only optimizer commands, files, and flags explicitly listed here. If a
+specific command is not provided, describe required behavior instead of
+inventing a CLI name.
 
 Return JSON records with:
 - id
@@ -167,6 +209,11 @@ be specific enough that another agent can be scored against it.
 ```
 
 Place the subagent's records into `val` and `test`, then convert them into TaskRecords. Keep `reviewed` as `false` until the user or agent has removed private data and confirmed the file is safe to send to a backend.
+
+Do not paste hidden golden examples into the final skill document. Keep them inside the run directory and use them only as scoring data.
+
+When converting blind records, prefer `reference_kind: "rubric"` for qualitative workflow answers and `reference_kind: "exact"` for commands, JSON, or short deterministic responses. Use `reference_kind: "rule"` only for checks that truly need deterministic local assertions.
+Do not convert qualitative validation into bare keyword checks. If local rule checks are necessary, keep the desired output/rubric in `reference` and make the checks represent essential behavior, not arbitrary words. Prefer required sections such as `Decision`, `Evidence`, `Next Step`, `Cleanup Scope`, or `Adoption Gate` when that structure is genuinely useful for the workflow.
 
 ## Run Commands
 
@@ -222,6 +269,7 @@ uv run --env-file .env --with skillopt skillopt-sleep adopt \
 ```
 
 Never use `--auto-adopt` unless the user explicitly requests it.
+Reject proposals that win by adding keyword stuffing, mandatory keyword-echo text, or evaluator-specific wording. A staged proposal should add reusable workflow guidance that a future agent would naturally follow.
 
 ## Retention
 

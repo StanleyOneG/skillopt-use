@@ -91,6 +91,12 @@ def main() -> int:
         default="",
         help="Stable run id to resume/reuse. Defaults to a unique UTC timestamp.",
     )
+    parser.add_argument(
+        "--backend",
+        default="codex",
+        choices=["codex", "claude", "mock", "openai-compatible"],
+        help="Backend planned for the run. Controls which missing/empty env keys are reported as blocking.",
+    )
     parser.add_argument("--required-env", nargs="*", default=[
         "AZURE_OPENAI_ENDPOINT",
         "AZURE_OPENAI_API_KEY",
@@ -117,8 +123,10 @@ def main() -> int:
     prompt_dir = root / "prompts"
     sleep_project = root / "sleep-project"
     isolated_claude_home = root / "isolated" / ".claude"
+    isolated_sleep_state = root / "isolated" / ".skillopt-sleep" / "state.json"
     sleep_project.mkdir(parents=True, exist_ok=True)
     isolated_claude_home.mkdir(parents=True, exist_ok=True)
+    isolated_sleep_state.parent.mkdir(parents=True, exist_ok=True)
     for split in ("train", "val", "test"):
         write_if_missing(split_root / split / "items.jsonl", "")
     write_if_missing(prompt_dir / "blind-golden-data-prompt.md", BLIND_PROMPT)
@@ -139,27 +147,32 @@ def main() -> int:
     created_env = write_if_missing(env_file, ENV_TEMPLATE)
 
     key_status = parse_env_key_status(env_file)
-    missing = [key for key in args.required_env if key not in key_status]
-    empty = [key for key in args.required_env if key_status.get(key) is False]
+    required_env = args.required_env if args.backend == "openai-compatible" else []
+    missing = [key for key in required_env if key not in key_status]
+    empty = [key for key in required_env if key_status.get(key) is False]
+    placeholder_keys = [key for key in args.required_env if key not in key_status or key_status.get(key) is False]
 
     result = {
         "skill_training_root": str(skill_root),
         "run_id": run_id,
         "workspace": str(root),
         "run_dir": str(root),
+        "target_skill_path": str(skill_path),
         "sleep_project": str(sleep_project),
         "isolated_claude_home": str(isolated_claude_home),
-        "isolated_sleep_state": str(root / "isolated" / ".skillopt-sleep" / "state.json"),
+        "isolated_sleep_state": str(isolated_sleep_state),
         "staging_root": str(sleep_project / ".skillopt-sleep" / "staging"),
         "tasks_file": str(tasks_path),
         "splits": str(split_root),
         "blind_prompt": str(prompt_dir / "blind-golden-data-prompt.md"),
+        "planned_backend": args.backend,
         "env_created": created_env,
         "env_example_created": created_example,
         "missing_env_keys": missing,
         "empty_env_keys": empty,
-        "env_needs_user_fill": created_env or bool(missing) or bool(empty),
-        "note": "Run data is kept under run_dir and is not auto-deleted. Use sleep_project and isolated_claude_home in every skillopt-sleep command to avoid cross-run interference. Do not read or print .env values. Fill missing/empty .env keys if using that backend. Fill tasks.review.json, review/redact it, then set reviewed=true.",
+        "placeholder_env_keys": placeholder_keys,
+        "env_needs_user_fill_for_planned_backend": bool(missing) or bool(empty),
+        "note": "Run data is kept under run_dir and is not auto-deleted. Use target_skill_path, sleep_project, and isolated_claude_home in every skillopt-sleep command to avoid cross-run interference. Do not read or print .env values. Fill missing/empty .env keys only when using the backend that requires them. Fill tasks.review.json, review/redact it, then set reviewed=true.",
     }
     print(json.dumps(result, indent=2))
     return 0

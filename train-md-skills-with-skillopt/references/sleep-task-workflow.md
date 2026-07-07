@@ -48,6 +48,7 @@ WORKERS="<scaffold recommended_workers>"
 
 SkillOpt itself reads backend settings from environment variables. It does not load `.env` by itself. Always run SkillOpt through `uv run --env-file .env ...` when environment variables may be needed.
 Do not rely on global `~/.skillopt-sleep` settings for repeatable runs. Pass the project, isolated home, backend, model, wrapper path, and task file explicitly on every command.
+Do not abbreviate documented commands in generated guidance or learned rules. Keep `uv run --with skillopt ...` and `uv run --env-file .env --with skillopt ...` intact; avoid shorthand such as `uv run skillopt-sleep ...` or `uv run scripts/...`.
 
 ## Isolation
 
@@ -140,6 +141,7 @@ CODEX_REASONING_EFFORT="$FAST_REASONING_EFFORT" timeout 120 "$CODEX_LOW" exec \
 ```
 
 The smoke test proves CLI auth and model access only. It does not prove SkillOpt training has succeeded.
+Do not skip this smoke for a real `codex` backend readiness decision. A successful smoke is the gate that distinguishes usable Codex CLI auth from missing CLI/model access.
 
 For reliable real Codex runs:
 
@@ -221,6 +223,7 @@ Before setting `"reviewed": true` or running a real backend, inspect the task fi
 - `train` tasks cover known workflow decisions, failure modes, and recurring user questions.
 - `val` and `test` tasks are blind to the target skill and written as standalone user scenarios.
 - Validation and test references are concrete rubrics or expected answers. Avoid a dataset dominated by keyword-only `contains` checks.
+- Replay tasks run in a read-only sandbox. Do not make held-out tasks require actual mutation of placeholder paths such as `/repo/...`; either make the scenario explicitly hypothetical or ask for the exact safe workflow/next command rather than expecting filesystem changes.
 - Blind records stay within the supplied domain. Reject records that invent optimizer CLI names, flags, file names, or workflows that were not provided in the domain requirements.
 - When local deterministic checks are needed, prefer structural checks such as `section_present` or narrowly scoped `regex` checks for decision labels. Avoid arbitrary keyword lists that reward stuffing.
 - Edge cases are represented: missing credentials, parallel runs, stale generated data, conflicting proposals, backend selection, and adoption safety.
